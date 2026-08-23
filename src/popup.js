@@ -47,8 +47,27 @@ function renderToggle(res) {
   toggleLabelEl.textContent = res.applied ? '変換 ON' : '変換 OFF';
 }
 
+/**
+ * Pages that were already broken when they were archived.
+ * Saying so beats a silent no-op, which is indistinguishable from the
+ * extension being broken.
+ */
+function renderDamaged(res) {
+  buttons.forEach((b) => (b.disabled = true));
+  statusEl.innerHTML = '';
+  const line = document.createElement('span');
+  line.textContent = '保存された時点で既に壊れています';
+  statusEl.append(line);
+  const sub = document.createElement('span');
+  sub.className = 'reason';
+  sub.textContent = `復元できない文字が ${res.damageCount} 個 (U+FFFD)。元のバイト列が残っていないため、どの文字コードで読み直しても戻せません。`;
+  statusEl.append(sub);
+}
+
 function render(res) {
   renderToggle(res);
+
+  if (res && res.damaged) return renderDamaged(res);
 
   if (!res || !res.encoding) {
     statusEl.textContent = 'このページに直すところはありません。';

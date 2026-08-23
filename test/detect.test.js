@@ -12,6 +12,7 @@ const {
   wjpCanonical,
   wjpKanaRatio,
   wjpHasJISEscape,
+  wjpDamage,
 } = require('../src/detect.js');
 
 const HELLO = 'こんにちは';
@@ -243,4 +244,38 @@ test('当時よく使われたラベルの表記揺れを吸収する', () => {
   // resolved. Those fall through to the statistical score, so they still work
   // out in the end.
   assert.strictEqual(wjpCanonical('eucjp'), null);
+});
+
+// The mojibake that predates the archive: U+FFFD is what was saved, so there
+// is nothing left to decode. Taken from the 2014 capture of
+// ameblo.jp/show-a/entry-11918376684.html, which sits at ratio 0.24.
+test('保存時点で壊れているページを見分ける', () => {
+  const broken = '���ｧ��ｫ��ｦ'.repeat(10);
+  const b = buf('<html><body>', broken, '</body></html>');
+  const d = wjpDamage(b);
+  assert.ok(d.damaged, JSON.stringify(d));
+  assert.strictEqual(d.count, 70);
+  assert.ok(d.ratio > 0.6, `ratio=${d.ratio}`);
+});
+
+test('無傷の日本語ページは壊れている扱いにしない', () => {
+  const b = buf('<html><body>', LONG.repeat(5), '</body></html>');
+  const d = wjpDamage(b);
+  assert.strictEqual(d.count, 0);
+  assert.strictEqual(d.damaged, false);
+});
+
+test('置換文字が少しだけなら壊れている扱いにしない', () => {
+  // A page that lost a couple of characters is still worth reading, and the
+  // popup should not tell the user it is beyond repair.
+  const b = buf('<html><body>', LONG.repeat(5) + '��', '</body></html>');
+  const d = wjpDamage(b);
+  assert.strictEqual(d.count, 2);
+  assert.strictEqual(d.damaged, false);
+});
+
+test('ASCII だけのページは壊れている扱いにしない', () => {
+  const d = wjpDamage(buf('<html><body>hello</body></html>'));
+  assert.strictEqual(d.ratio, 0);
+  assert.strictEqual(d.damaged, false);
 });

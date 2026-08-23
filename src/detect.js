@@ -52,6 +52,12 @@ const WJP_MIN_KANA_RATIO = 0.05;
 // orchid.co.jp/computer/linux/linux.html).
 const WJP_SNIFF_LIMIT = 4096;
 
+// A page counts as damaged at the source when this many replacement
+// characters are present and they make up this share of the non-ASCII
+// characters. Intact pages sit at zero, so the gap is wide.
+const WJP_MIN_DAMAGE_COUNT = 20;
+const WJP_MIN_DAMAGE_RATIO = 0.1;
+
 // Brute-force candidates. These three are the only ones that come up in
 // practice on Japanese pages. Ties go to the first entry, so they are ordered
 // by how often they occur.
@@ -193,6 +199,41 @@ function wjpValidUTF8(bytes) {
   }
 }
 
+/**
+ * Was this page already broken before it was archived?
+ *
+ * Some pages were garbled at the source: the bytes were decoded with the wrong
+ * codec and re-encoded, so U+FFFD (EF BF BD) is what actually sits in the
+ * archived response. The original bytes are gone, and no codec brings them
+ * back. Detection correctly leaves such a page alone, which from the outside
+ * looks exactly like the extension doing nothing, so the popup says why
+ * instead.
+ *
+ * Measured against non-ASCII characters rather than the whole document,
+ * because markup is ASCII and would drown the signal: ameblo.jp/show-a
+ * (2014 capture) sits at 0.24 while intact Japanese pages sit at 0.
+ * @param {Uint8Array} bytes
+ * @returns {{count: number, ratio: number, damaged: boolean}}
+ */
+function wjpDamage(bytes) {
+  let count = 0;
+  let nonASCII = 0;
+  for (const ch of wjpDecode(bytes, WJP_UTF8)) {
+    const r = ch.codePointAt(0);
+    if (r < 0x80) continue;
+    nonASCII++;
+    if (r === 0xfffd) count++;
+  }
+  const ratio = nonASCII === 0 ? 0 : count / nonASCII;
+  return {
+    count,
+    ratio,
+    // The absolute floor keeps a single stray replacement character on a
+    // mostly-ASCII page from being called damage.
+    damaged: count >= WJP_MIN_DAMAGE_COUNT && ratio >= WJP_MIN_DAMAGE_RATIO,
+  };
+}
+
 /** Pick up a declared charset label from the first sniffLimit bytes. */
 function wjpDeclaredLabel(bytes) {
   const head = bytes.subarray(0, Math.min(bytes.length, WJP_SNIFF_LIMIT));
@@ -286,5 +327,6 @@ if (typeof module !== 'undefined' && module.exports) {
     wjpCanonical,
     wjpKanaRatio,
     wjpHasJISEscape,
+    wjpDamage,
   };
 }

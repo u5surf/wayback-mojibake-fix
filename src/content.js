@@ -29,6 +29,7 @@
     target: '', // encoding to use when on; empty means on/off is meaningless
     applied: false, // whether the document was replaced
     eligible: false, // is this frame a candidate (valid UTF-8 means no)
+    damage: null, // set when the page was already broken before archiving
   };
 
   if (window.wjpRan) return;
@@ -150,7 +151,20 @@
       // valid as UTF-8 too. Rejecting it here killed not just detection but
       // the manual override from the popup as well (a frame without
       // state.eligible stays quiet in onMessage).
-      if (wjpValidUTF8(bytes) && !wjpHasJISEscape(bytes)) return;
+      if (wjpValidUTF8(bytes) && !wjpHasJISEscape(bytes)) {
+        // Unless the damage predates the archive. Nothing can be done about
+        // those bytes, but the frame still answers the popup so it can say so
+        // rather than leaving the user with a silent no-op.
+        //
+        // state.bytes stays empty on purpose: a manual override here would
+        // decode intact UTF-8 with a Japanese codec and garble what is left.
+        const damage = wjpDamage(bytes);
+        if (damage.damaged) {
+          state.damage = damage;
+          state.eligible = true;
+        }
+        return;
+      }
 
       state.bytes = bytes;
       state.eligible = true;
@@ -197,6 +211,8 @@
       convertible: convertible(),
       original: state.original,
       hint: state.hint,
+      damaged: Boolean(state.damage),
+      damageCount: state.damage ? state.damage.count : 0,
     };
   }
 
