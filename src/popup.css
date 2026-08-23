@@ -88,6 +88,14 @@ body {
   transform: translateX(12px);
 }
 
+/* Firefox only: host permissions are optional there, so the popup offers to
+   ask for them. Chrome grants them at install and never shows this. */
+.grant {
+  width: 100%;
+  margin: 0 0 12px;
+  text-align: center;
+}
+
 .label {
   margin: 0 0 6px;
   color: var(--muted);

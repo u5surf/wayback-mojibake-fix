@@ -1,0 +1,79 @@
+name: Publish (Firefox)
+
+# Firefox Add-ons (AMO) submission, run by hand from the Actions tab with a tag
+# selected, exactly like publish.yml does for the Chrome Web Store.
+#
+# The listing itself (name, description, screenshots, reviewer notes) is
+# created once by hand on addons.mozilla.org; the API only uploads new
+# versions of an add-on that already exists there.
+#
+# AMO signs and publishes automatically for most add-ons, so a new version
+# usually goes live within minutes instead of the weeks the Chrome review
+# takes.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: タグと manifest のバージョンが一致するか
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::タグ (v0.2.0 など) を選んで実行する。今は $GITHUB_REF_NAME"
+            exit 1
+          fi
+          tag="${GITHUB_REF_NAME#v}"
+          manifest=$(node -p "require('./manifest.json').version")
+          echo "tag=$tag manifest=$manifest"
+          if [ "$tag" != "$manifest" ]; then
+            echo "::error::タグ ($tag) と manifest.json ($manifest) が食い違っている"
+            exit 1
+          fi
+
+      - name: 判定ロジックのテスト
+        run: node --test test/*.test.js
+
+      - name: 配布用 zip を作る
+        run: ./package.sh
+
+      - name: AMO にアップロードして公開する
+        env:
+          # AMO's API keys, from https://addons.mozilla.org/developers/addon/api/key/
+          # The secret is shown once at issue time and cannot be read back.
+          API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          set -euo pipefail
+
+          missing=""
+          [ -n "$API_KEY" ]    || missing="$missing AMO_JWT_ISSUER"
+          [ -n "$API_SECRET" ] || missing="$missing AMO_JWT_SECRET"
+          if [ -n "$missing" ]; then
+            echo "::error::secret が設定されていない:$missing"
+            exit 1
+          fi
+
+          # Unpack the zip that ships to Chrome rather than pointing web-ext at
+          # the repository: the two stores then get byte-identical contents,
+          # and nothing that package.sh excludes can leak in.
+          rm -rf dist
+          unzip -q wayback-mojibake-fix.zip -d dist
+
+          npx --yes web-ext@8 sign \
+            --source-dir=dist \
+            --artifacts-dir=artifacts \
+            --channel=listed \
+            --api-key="$API_KEY" \
+            --api-secret="$API_SECRET"
+
+          echo "AMO に提出した。自動署名なら数分で公開される。"

@@ -380,9 +380,62 @@ japanese, encoding, charset, archive
  元のバイト列がブラウザに渡った時点で不正なバイトは U+FFFD に置換されて
  いるため、DOM からは復元できません。取り直す以外に手段がありません。
 
+ document.write を使う理由:
+ 文字コードは文書の解釈そのものを決めるため、DOM を後から書き換えても直せません
+ (テキストノードは既に誤ってデコードされた文字列になっています)。正しい
+ コーデックでデコードし直した HTML で文書を作り直す必要があり、そのためには
+ document.open / write / close しかありません。書き込む文字列は同じ URL から
+ 取得したバイト列を TextDecoder でデコードしたもので、外部由来の値を混ぜたり
+ 組み立てたりはしていません (web-ext lint はこの 1 点のみ警告します)。
+
  難読化されたコードは含みません。ソースは以下で公開しています。
  https://github.com/u5surf/wayback-mojibake-fix
 ```
+
+### 公開を自動化する
+
+`.github/workflows/publish-firefox.yml` を Actions タブからタグを選んで実行すると、
+Chrome と同じ zip を web-ext 経由で AMO にアップロードする。**初回のリスティング
+作成は手作業**で、API は既存アドオンのバージョン追加しかできない (Chrome と同じ)。
+
+| secret | 取得元 |
+| --- | --- |
+| `AMO_JWT_ISSUER` | <https://addons.mozilla.org/developers/addon/api/key/> の JWT issuer |
+| `AMO_JWT_SECRET` | 同ページの JWT secret (発行時に 1 度だけ表示される) |
+
+AMO は多くのアドオンを自動署名するので、数分で公開されることが多い。Chrome の
+1〜3 週間とは別物。
+
+### Firefox 固有の注意
+
+- **MV3 のホスト権限は任意扱い。** Firefox 127 以降はインストール時のプロンプトに
+  出るが、利用者が拒否・後から取り消すこともできる。権限が無いとコンテンツ
+  スクリプトが動かず、拡張が壊れているようにしか見えないため、ポップアップから
+  `permissions.request()` で要求できるようにしてある
+- `browser_specific_settings.gecko.strict_min_version` は **128.0** (ESR)。
+  127 未満はインストール時にホスト権限を表示しないため、対象から外している
+
+---
+
+## Microsoft Edge アドオン
+
+Chrome 用の zip がそのまま通る (Edge は Chromium の MV3 をそのまま受け付ける)。
+掲載文・スクリーンショットは Chrome のものを流用できる。
+
+登録は Partner Center から手作業で 1 度だけ行い、以降は
+`.github/workflows/publish-edge.yml` をタグを選んで実行する。
+
+| secret | 取得元 |
+| --- | --- |
+| `EDGE_PRODUCT_ID` | Partner Center のアイテム URL に含まれる GUID |
+| `EDGE_CLIENT_ID` | Partner Center → Publish API → クライアント ID |
+| `EDGE_API_KEY` | 同上。API キー (再表示できない) |
+
+API は v1.1 を使う。認証は `Authorization: ApiKey <key>` と `X-ClientID: <id>` の
+2 ヘッダで、OAuth のトークン交換は無い。アップロードと公開はどちらも 202 を返し、
+`Location` ヘッダの operation id を状態エンドポイントに投げて結果を待つ。
+
+審査は通常 1〜7 日で、Chrome より速い。
 
 ---
 

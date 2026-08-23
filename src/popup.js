@@ -20,10 +20,13 @@ const REASONS = {
   fallback: '判定不能のため既定値',
 };
 
+const WAYBACK_ORIGIN = '*://web.archive.org/*';
+
 const statusEl = document.getElementById('status');
 const buttons = [...document.querySelectorAll('button[data-enc]')];
 const toggleEl = document.getElementById('toggle');
 const toggleLabelEl = document.getElementById('toggle-label');
+const grantEl = document.getElementById('grant');
 
 function describe(reason) {
   if (!reason) return '';
@@ -116,6 +119,39 @@ function setBusy(busy) {
   toggleEl.disabled = busy;
 }
 
+/**
+ * Chrome grants host permissions at install time, so this is always true
+ * there. Firefox MV3 treats them as optional and can leave an install without
+ * access to web.archive.org, where the content script never runs and the
+ * popup would otherwise report "nothing to fix" on a page it was never
+ * allowed to read.
+ */
+async function hasHostPermission() {
+  if (!api.permissions || !api.permissions.contains) return true;
+  try {
+    return await api.permissions.contains({ origins: [WAYBACK_ORIGIN] });
+  } catch {
+    return true;
+  }
+}
+
+/** Offer to ask for the missing permission. Requires a user gesture. */
+function askPermission(tab) {
+  disable('web.archive.org を読む権限がありません。');
+  grantEl.hidden = false;
+  grantEl.addEventListener('click', async () => {
+    if (!(await api.permissions.request({ origins: [WAYBACK_ORIGIN] }))) return;
+    grantEl.hidden = true;
+    // The content script only runs on load, so the page has to come back.
+    try {
+      await api.tabs.reload(tab.id);
+      window.close();
+    } catch {
+      statusEl.textContent = '許可しました。ページを再読み込みしてください。';
+    }
+  });
+}
+
 async function activeTab() {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   return tab;
@@ -133,7 +169,11 @@ async function init() {
     return disable('Wayback Machine の再生ページで使ってください。');
   }
 
-  render(await send(tab.id, { type: 'status' }));
+  const status = await send(tab.id, { type: 'status' });
+  // No answer can mean two very different things: nothing to fix here, or no
+  // permission to look at all. Only the second one is worth acting on.
+  if (!status && !(await hasHostPermission())) return askPermission(tab);
+  render(status);
 
   // Send the desired state, not a flip. On frameset pages several frames
   // respond, and letting each flip on its own would drift them out of sync.

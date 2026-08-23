@@ -1,0 +1,110 @@
+name: Publish (Edge)
+
+# Microsoft Edge Add-ons submission, run by hand from the Actions tab with a
+# tag selected, exactly like publish.yml does for the Chrome Web Store.
+#
+# The same zip works: Edge takes Chrome's MV3 package as is. As with the other
+# stores, the item and its listing are created once by hand in Partner Center;
+# the API only updates an existing product.
+#
+# The v1.1 API authenticates with an API key plus a client ID (no OAuth):
+# https://learn.microsoft.com/microsoft-edge/extensions/update/api/addons-api-reference
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: タグと manifest のバージョンが一致するか
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::タグ (v0.2.0 など) を選んで実行する。今は $GITHUB_REF_NAME"
+            exit 1
+          fi
+          tag="${GITHUB_REF_NAME#v}"
+          manifest=$(node -p "require('./manifest.json').version")
+          echo "tag=$tag manifest=$manifest"
+          if [ "$tag" != "$manifest" ]; then
+            echo "::error::タグ ($tag) と manifest.json ($manifest) が食い違っている"
+            exit 1
+          fi
+
+      - name: 判定ロジックのテスト
+        run: node --test test/*.test.js
+
+      - name: 配布用 zip を作る
+        run: ./package.sh
+
+      - name: Edge アドオンにアップロードして公開する
+        env:
+          PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          API_KEY: ${{ secrets.EDGE_API_KEY }}
+        run: |
+          set -euo pipefail
+
+          missing=""
+          [ -n "$PRODUCT_ID" ] || missing="$missing EDGE_PRODUCT_ID"
+          [ -n "$CLIENT_ID" ]  || missing="$missing EDGE_CLIENT_ID"
+          [ -n "$API_KEY" ]    || missing="$missing EDGE_API_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::secret が設定されていない:$missing"
+            exit 1
+          fi
+
+          base="https://api.addons.microsoftedge.microsoft.com/v1/products/$PRODUCT_ID"
+          auth=(-H "Authorization: ApiKey $API_KEY" -H "X-ClientID: $CLIENT_ID")
+
+          # Both calls answer 202 with the operation id in the Location header,
+          # and the actual result only shows up on the matching status
+          # endpoint. Poll until it settles.
+          wait_for() {
+            for _ in $(seq 1 40); do
+              body=$(curl -sS "${auth[@]}" "$1")
+              state=$(echo "$body" | jq -r '.status // "Unknown"')
+              case "$state" in
+                Succeeded) echo "$body" | jq .; return 0 ;;
+                Failed)    echo "$body" | jq .; return 1 ;;
+                *)         sleep 15 ;;
+              esac
+            done
+            echo "::error::処理が終わらなかった (最後の状態: ${state:-unknown})"
+            return 1
+          }
+
+          echo "--- upload"
+          op=$(curl -sS -X POST "${auth[@]}" \
+            -H "Content-Type: application/zip" \
+            --data-binary @wayback-mojibake-fix.zip \
+            -D - -o /dev/null "$base/submissions/draft/package" |
+            tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
+          if [ -z "$op" ]; then
+            echo "::error::アップロードの operation id が返らなかった"
+            exit 1
+          fi
+          wait_for "$base/submissions/draft/package/operations/$op"
+
+          echo "--- publish"
+          # The body is the note to the certification team, in plain text.
+          op=$(curl -sS -X POST "${auth[@]}" \
+            -H "Content-Type: text/plain" \
+            --data "$GITHUB_REF_NAME" \
+            -D - -o /dev/null "$base/submissions" |
+            tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
+          if [ -z "$op" ]; then
+            echo "::error::公開の operation id が返らなかった"
+            exit 1
+          fi
+          wait_for "$base/submissions/operations/$op"
+
+          echo "審査に提出した。Edge は通常 1〜7 日で公開される。"

@@ -31,7 +31,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "wayback-mojibake-fix@u5surf.github.io",
-      "strict_min_version": "115.0"
+      "strict_min_version": "128.0"
     }
   }
 }
