@@ -392,6 +392,26 @@ japanese, encoding, charset, archive
  https://github.com/u5surf/wayback-mojibake-fix
 ```
 
+### 初回登録の手順
+
+1. Firefox アカウントを作り、<https://addons.mozilla.org/developers/> に入る
+2. `Submit a New Add-on` → 配布方法は **On this site (listed)** を選ぶ
+3. zip をアップロードする (GitHub Release の `wayback-mojibake-fix-<version>.zip`)。
+   アドオン ID は `manifest.json` の `browser_specific_settings.gecko.id` が
+   そのまま使われる
+4. ソースコードの提出を聞かれたら **不要**と答える (難読化・バンドルをしていない)
+5. 掲載情報を埋める (このファイルの AMO 節から流用)
+   - カテゴリ、ライセンス **MIT**、サポート URL はリポジトリ
+   - プライバシーポリシーは任意。データを集めないので無しでよい
+6. 審査者向けメモを貼る。**`document.write` の理由は必ず書く** (lint が警告する
+   唯一の点で、書いておかないと質問が返ってくる)
+7. 提出。自動署名されれば数分〜数時間で公開される
+
+**データ収集の申告が必須。** 2025 年 11 月以降に新規登録するアドオンは
+`browser_specific_settings.gecko.data_collection_permissions` を manifest に
+書かないと署名で弾かれる。この拡張は何も集めないので `{"required": ["none"]}`
+を入れてある。
+
 ### 公開を自動化する
 
 `.github/workflows/publish-firefox.yml` を Actions タブからタグを選んで実行すると、
