@@ -69,11 +69,18 @@ jobs:
           rm -rf dist
           unzip -q wayback-mojibake-fix.zip -d dist
 
+          # --approval-timeout=0 returns as soon as AMO has accepted the
+          # upload, instead of polling for the signed XPI. Anything that goes
+          # to manual review takes hours to days, and web-ext would sit there
+          # until it gave up and failed the job on a submission that had in
+          # fact gone through.
           npx --yes web-ext@8 sign \
             --source-dir=dist \
             --artifacts-dir=artifacts \
             --channel=listed \
+            --approval-timeout=0 \
             --api-key="$API_KEY" \
             --api-secret="$API_SECRET"
 
-          echo "AMO に提出した。自動署名なら数分で公開される。"
+          echo "AMO に提出した。自動署名なら数分、手動審査に回ると数時間〜数日。"
+          echo "経過は https://addons.mozilla.org/developers/addons で見る。"
