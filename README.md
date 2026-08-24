@@ -1,6 +1,7 @@
 # Wayback 文字化けフィックス
 
 Wayback Machine に残る昔の日本語ページの文字化けを自動で直す Firefox / Chrome 拡張。
+Android 版 Firefox でも動く。
 
 ```
 https://web.archive.org/web/20001212075700/http://www.tbs.co.jp/tengoku/index-j2.html
@@ -60,6 +61,25 @@ Chrome の Manifest V3 にはレスポンスボディを書き換える手段が
 (`webRequest.filterResponseData` は Firefox 専用)。手動でエンコーディングを
 切り替える既存の拡張が Chrome の更新で壊れてきたのはこのためで、
 再取得方式なら通常の `fetch` と DOM 操作だけで完結する。
+
+### Firefox では document.write が使えない
+
+Firefox のコンテンツスクリプトから `document.open()` を呼ぶと
+`SecurityError: The operation is insecure.` で弾かれる。サンドボックスの
+expanded principal が文書と same-origin 扱いにならないため。そのため Firefox
+では `DOMParser` で組み立てた文書要素を `replaceChild` で差し替える。
+
+差し替えただけの `<script>` は実行されないので、要素を作り直して入れ直す
+(パーサが見たことのない要素は挿入時に実行される)。これをしないと Wayback の
+ツールバーとリンク書き換えが消える。
+
+同じくコンテンツスクリプトの `fetch` が返す配列は**ページ側のコンパートメントに
+属する**ので、`subarray()` / `slice()` が
+`Permission denied to access property "constructor"` で落ちる。判定は先頭
+4096 バイトを切り出して charset 宣言を探すため、取得直後に自前の `Uint8Array`
+へコピーしている。
+
+どちらも Chrome には無い制約で、Chrome は `document.write` の経路を通る。
 
 ### なぜ `id_` を使わないのか
 
@@ -134,6 +154,21 @@ frameset のページでは複数のフレームが介入対象になるため�
 宣言 (4) と Wayback のヒント (5) は出所がはっきりしているのでこの制約は
 掛けない。中国語ページが charset を宣言していれば正しく直る。
 
+## Android
+
+Android 版 Firefox に対応している (`browser_specific_settings.gecko_android`)。
+判定も差し替えもデスクトップと同じコードで、違うのはポップアップの見た目だけ。
+
+**モバイルでは代替手段が無い**ため、ここでの価値はデスクトップより大きい。
+デスクトップの Firefox には「テキストエンコーディングを修復」メニューがあり、
+拡張が無くても手で直せる。Android 版 Firefox にはそのメニューが無い。Chrome は
+デスクトップでも文字コードの切り替えを 2016 年に廃止しており、Android 版には
+拡張機構そのものが無い。
+
+ポップアップは**⋮ メニュー → 拡張機能 → Wayback 文字化けフィックス**から開く
+(デスクトップのようなツールバーアイコンは無い)。画面幅いっぱいに開くので、
+タッチ向けに `@media (pointer: coarse)` でタップ領域を広げてある。
+
 ## 開発
 
 判定ロジックはもともと、同じ問題を解くために書いた Go のリバースプロキシから
@@ -148,6 +183,16 @@ frameset のページでは複数のフレームが介入対象になるため�
 「パッケージ化されていない拡張機能を読み込む」→ このディレクトリを選ぶ。
 `browser_specific_settings` について警告が出るが、Firefox 用の項目なので
 無視して構わない。
+
+**Android 版 Firefox** — USB でつないでデスクトップから流し込む。端末側は
+Nightly が確実 (リリース版のリモートデバッグは端末やバージョンによって挙動が
+違う)。
+
+1. 端末: 設定 →「Firefox について」でロゴを 5 回タップ → デバッグメニューが
+   出る →「USB 経由のリモートデバッグ」を ON
+2. USB で接続し、デスクトップ Firefox の `about:debugging` で端末を選ぶ
+3. 「一時的なアドオンを読み込む」→ `./package.sh` が作る zip を選ぶ
+   (リモートの端末には `manifest.json` 単体を渡せないので zip が要る)
 
 ### テスト
 
@@ -194,8 +239,8 @@ $ node docs/store/build.js
   誤判定と同種の事故になる。
 - 短い純 ASCII ページや日本語が数文字しかないページは統計スコアが効かない。
   手動指定が実質的な保険。
-- iOS 版 Chrome には拡張機構が無いため使えない。iOS Safari は対応可能
-  (未確認)。
+- **モバイルは Android 版 Firefox のみ。** Android 版 Chrome には拡張機構が
+  無く、iOS も Chrome には無い。iOS Safari は対応可能 (未確認)。
 
 ## ライセンス
 

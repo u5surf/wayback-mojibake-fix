@@ -380,7 +380,14 @@ japanese, encoding, charset, archive
  元のバイト列がブラウザに渡った時点で不正なバイトは U+FFFD に置換されて
  いるため、DOM からは復元できません。取り直す以外に手段がありません。
 
- document.write を使う理由:
+ Firefox では document.write ではなく DOMParser で文書を組み立て、
+ replaceChild で差し替えています。コンテンツスクリプトから document.open() を
+ 呼ぶと SecurityError になるためです。差し替えた <script> 要素は実行されないので、
+ 同じ属性・同じ中身の要素を作り直して入れ直しています。これは Wayback 自身が
+ ページに埋め込んだスクリプト (ツールバーとリンク書き換え) を元どおり動かすため
+ で、外部から取得したコードを実行するものではありません。
+
+ document.write を使う理由 (Chrome):
  文字コードは文書の解釈そのものを決めるため、DOM を後から書き換えても直せません
  (テキストノードは既に誤ってデコードされた文字列になっています)。正しい
  コーデックでデコードし直した HTML で文書を作り直す必要があり、そのためには
@@ -434,6 +441,11 @@ AMO は多くのアドオンを自動署名するので、数分で公開され�
   `permissions.request()` で要求できるようにしてある
 - `browser_specific_settings.gecko.strict_min_version` は **128.0** (ESR)。
   127 未満はインストール時にホスト権限を表示しないため、対象から外している
+- **Android 対応は `gecko_android` を書いた時点で有効になる。** AMO は別リスティング
+  ではなく同じアドオンに「Android 対応」の印を付けるだけで、追加の申請も別 zip も
+  要らない。掲載ページの対応ブラウザ欄と、Android から見た AMO の検索結果に出る
+  ようになる。`gecko` の `strict_min_version` は継承されないので、こちらにも
+  **128.0** を明示している (省略すると AMO 既定の下限が使われる)
 
 ---
 

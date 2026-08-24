@@ -27,6 +27,7 @@ const buttons = [...document.querySelectorAll('button[data-enc]')];
 const toggleEl = document.getElementById('toggle');
 const toggleLabelEl = document.getElementById('toggle-label');
 const grantEl = document.getElementById('grant');
+const reloadEl = document.getElementById('reload');
 
 function describe(reason) {
   if (!reason) return '';
@@ -107,8 +108,17 @@ function render(res) {
   }
 }
 
-function disable(message) {
-  statusEl.textContent = message;
+function disable(message, detail) {
+  statusEl.innerHTML = '';
+  const line = document.createElement('span');
+  line.textContent = message;
+  statusEl.append(line);
+  if (detail) {
+    const sub = document.createElement('span');
+    sub.className = 'reason';
+    sub.textContent = detail;
+    statusEl.append(sub);
+  }
   buttons.forEach((b) => (b.disabled = true));
   toggleEl.hidden = true;
 }
@@ -152,6 +162,43 @@ function askPermission(tab) {
   });
 }
 
+/**
+ * Is the content script present in this tab at all?
+ *
+ * Sent to the top frame only, which always matches when injection happened.
+ * Unlike 'status', a ping is answered by frames that are not candidates too,
+ * so no answer means the script is genuinely absent.
+ */
+async function contentScriptAlive(tabId) {
+  const res = await api.tabs
+    .sendMessage(tabId, { type: 'ping' }, { frameId: 0 })
+    .catch(() => null);
+  return Boolean(res && res.alive);
+}
+
+/**
+ * Content scripts only run on load. Installing the extension, or granting it
+ * access, while the page is already open leaves the tab without one, and
+ * every frame stays silent -- which is indistinguishable from a page that
+ * needs no fixing unless the popup says so. Offer the reload instead of
+ * claiming there is nothing to fix on a page that is visibly garbled.
+ */
+function askReload(tab) {
+  disable(
+    'このタブでは拡張がまだ動いていません。',
+    'ページを開いた後に拡張を入れた (または権限を許可した) 場合、読み込み直すまで動きません。'
+  );
+  reloadEl.hidden = false;
+  reloadEl.addEventListener('click', async () => {
+    try {
+      await api.tabs.reload(tab.id);
+      window.close();
+    } catch {
+      statusEl.textContent = 'ページを再読み込みしてください。';
+    }
+  });
+}
+
 async function activeTab() {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   return tab;
@@ -170,9 +217,14 @@ async function init() {
   }
 
   const status = await send(tab.id, { type: 'status' });
-  // No answer can mean two very different things: nothing to fix here, or no
-  // permission to look at all. Only the second one is worth acting on.
-  if (!status && !(await hasHostPermission())) return askPermission(tab);
+  // No answer can mean three very different things: nothing to fix here, no
+  // permission to look at all, or no content script in this tab yet. Only the
+  // last two are worth acting on, and only the first one is really "nothing
+  // to fix", so they must not share a message.
+  if (!status) {
+    if (!(await hasHostPermission())) return askPermission(tab);
+    if (!(await contentScriptAlive(tab.id))) return askReload(tab);
+  }
   render(status);
 
   // Send the desired state, not a flip. On frameset pages several frames

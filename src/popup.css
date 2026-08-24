@@ -5,6 +5,13 @@
   --bg: #ffffff;
   --line: #d1d5db;
   --accent: #0e7490;
+
+  /* The switch and its knob. Kept as variables because the knob's travel is
+     derived from them, and touch screens scale all of it up at once. */
+  --switch-w: 28px;
+  --switch-h: 16px;
+  --knob: 10px;
+  --knob-gap: 2px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -15,6 +22,14 @@
     --line: #4b5563;
     --accent: #22d3ee;
   }
+}
+
+/* Widths here are all outer widths (the toggle and the grant button are 100%
+   wide and have padding of their own). */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 body {
@@ -59,10 +74,10 @@ body {
 
 .toggle .switch {
   flex: 0 0 auto;
-  width: 28px;
-  height: 16px;
+  width: var(--switch-w);
+  height: var(--switch-h);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: calc(var(--switch-h) / 2);
   background: transparent;
   transition: background-color 0.1s;
 }
@@ -70,9 +85,9 @@ body {
 .toggle .switch::before {
   content: '';
   display: block;
-  width: 10px;
-  height: 10px;
-  margin: 2px;
+  width: var(--knob);
+  height: var(--knob);
+  margin: var(--knob-gap);
   border-radius: 50%;
   background: var(--muted);
   transition: transform 0.1s, background-color 0.1s;
@@ -85,12 +100,16 @@ body {
 
 .toggle[aria-pressed='true'] .switch::before {
   background: var(--bg);
-  transform: translateX(12px);
+  /* Right edge, minus the two 1px borders and the gap on both sides. */
+  transform: translateX(
+    calc(var(--switch-w) - 2px - var(--knob) - var(--knob-gap) * 2)
+  );
 }
 
-/* Firefox only: host permissions are optional there, so the popup offers to
-   ask for them. Chrome grants them at install and never shows this. */
-.grant {
+/* The popup's call-to-action buttons: granting the host permission (Firefox
+   only, where it is optional) and reloading a page the content script never
+   ran on. Only one of them is ever visible. */
+.wide {
   width: 100%;
   margin: 0 0 12px;
   text-align: center;
@@ -118,11 +137,62 @@ button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled) {
+/* Guarded: a touch screen would otherwise leave the last tapped button stuck
+   in its hover state. */
+@media (hover: hover) {
+  button:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+}
+
+/* The only press feedback there is on a touch screen. */
+button:active:not(:disabled) {
   border-color: var(--accent);
 }
 
 button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* Firefox for Android. The popup fills the screen there, so the desktop's
+   fixed column would leave the right half of it empty, and 6px-tall targets
+   are too small to hit with a thumb (~44px is the usual floor). */
+@media (pointer: coarse) {
+  :root {
+    --switch-w: 44px;
+    --switch-h: 24px;
+    --knob: 16px;
+    --knob-gap: 3px;
+  }
+
+  body {
+    width: auto;
+    padding: 16px;
+    font-size: 15px;
+  }
+
+  .status {
+    margin-bottom: 16px;
+    padding: 12px;
+  }
+
+  .status .reason,
+  .label {
+    font-size: 13px;
+  }
+
+  .toggle,
+  .wide {
+    margin-bottom: 16px;
+  }
+
+  .buttons {
+    gap: 8px;
+  }
+
+  button {
+    min-height: 44px;
+    padding: 12px;
+  }
 }

@@ -35,6 +35,10 @@ Firefox は `about:debugging` から読み込み/削除で切り替える (プ�
    - `変換しました: <文字コード>` — 差し替えを実行した
    - `変換は不要でした` — 判定はしたがブラウザの解釈と一致していた
    - `このページに直すところはありません` — 介入対象のフレームが無かった
+   - `このタブでは拡張がまだ動いていません` — content script がそのタブに
+     居ない。**化けたページを開いたまま拡張を入れる / 権限を許可すると再現する。**
+     「直すところはありません」と出したら不具合 (直せるページを直せないと
+     言うことになる)。再読み込みボタンで直ること
 5. 変換の ON/OFF トグルが期待どおりに動くこと
    - `変換しました` のページ: トグルが出て ON。OFF で化けた表示に戻り、
      ON で再び読める。往復しても壊れない
@@ -56,9 +60,15 @@ Firefox は `about:debugging` から読み込み/削除で切り替える (プ�
 | 4 | [asahi-net.or.jp 2001](https://web.archive.org/web/20010517021236/http://www.asahi-net.or.jp/~wj3a-fji/) | `shift_jis` (hint) | `w‚ ‚Ûx‚Ìƒz[ƒ€ƒy[ƒW` | 『あぽ』のホームページ |
 | 5 | [biglobe.ne.jp 2000](https://web.archive.org/web/20000925190519/http://www2a.biglobe.ne.jp/~hirapon/) | `shift_jis` (hint) | `‚¿‚á‚è‚Ý‚Á‚­‚·` | ちゃりみっくす |
 | 6 | [2ch.net 2002](https://web.archive.org/web/20020329054553/http://2ch.net/) | `shift_jis` (meta) | `2‚¿‚á‚ñ‚Ë‚é‚Ö‚æ‚¤‚±‚»` | 2ちゃんねるへようこそ |
+| 13 | [sony.co.jp 1997](https://web.archive.org/web/19970121050427/http://www1.sony.co.jp:80/) | `shift_jis` (hint) | `NEWS WAVE‚Н` | NEWS WAVEは |
 
 1 は frameset、3 は 400 KB 近い大きなページ。どちらも `all_frames` と
 差し替えの負荷を見るのに向く。
+
+13 はほぼ ASCII で日本語が 1 行しかない。**Firefox 自身の検出器 (chardetng) が
+windows-1251 と誤判定する**ページで、キリル文字が並ぶ (`‚Н` が `,H` に見える)。
+Chrome / Firefox が自力で当てられるページが多い中で、拡張の値打ちがはっきり出る
+数少ない例なので残す。
 
 ## 触ってはいけないページ
 
@@ -96,6 +106,38 @@ Firefox は `about:debugging` から読み込み/削除で切り替える (プ�
 | --- | --- | --- |
 | 10 | [yahoo.co.jp 1997](https://web.archive.org/web/19971211142311/http://www.yahoo.co.jp/) | `euc-jp` (heuristic 0.82) |
 | 11 | [chinanews.com.cn 2001](https://web.archive.org/web/20011009000100/http://www.chinanews.com.cn/) | `gbk` (meta)。宣言があるので中国語でも正しく読める |
+
+## Firefox で必ず確かめること
+
+**Chrome で通っても Firefox で通るとは限らない。** コンテンツスクリプトの制約が
+違い、過去に 2 つとも Firefox だけで落ちていた (どちらも「直すところはありません」
+という無言の失敗に見える)。
+
+- `fetch` が返す配列はページ側のコンパートメントの物なので `subarray()` が
+  `Permission denied to access property "constructor"` になる
+- `document.open()` は `SecurityError: The operation is insecure.` になる
+
+どちらも例外が握りつぶされて表に出ないので、**Firefox で実際に変換されることを
+目視する**以外に気付く方法が無い。#13 (sony 1997) が一番分かりやすい。Firefox
+自身が windows-1251 と誤判定するため、拡張が効いていなければ必ず化けたままになる。
+
+## Android 版 Firefox で確かめること
+
+読み込み手順は README の「開発 → 読み込む」にある。判定は同じコードなので、
+見るのは**ポップアップの操作性**と**端末の非力さが出る所**だけでよい。
+
+1. **⋮ メニュー → 拡張機能**からポップアップが開くこと (ツールバーアイコンは無い)
+2. ポップアップが画面幅いっぱいに広がり、右側が余っていないこと。文字が
+   途中で切れないこと
+3. トグルと手動指定のボタンが指で確実に押せること (`pointer: coarse` で
+   44px 以上にしてある)
+4. ボタンをタップした後、ホバーの枠線が残らないこと
+5. frameset のページ (#1) で、モバイルでも**すべてのフレームが同時に**
+   切り替わること
+6. 大きいページ (#3、400 KB 近い) の差し替えが端末でも待たされないこと。
+   デスクトップより遅い所が出るならここ
+7. ホスト権限を拒否した状態で「web.archive.org へのアクセスを許可」ボタンが
+   出て、押すと許可ダイアログが出ること (Firefox MV3 のホスト権限は任意扱い)
 
 ## 期待値を作り直す
 

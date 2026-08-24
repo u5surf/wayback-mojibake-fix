@@ -73,12 +73,49 @@
     );
   }
 
-  /** Replace the whole document with the decoded HTML. */
+  /**
+   * Replace the whole document with the decoded HTML.
+   *
+   * document.write is the direct way to do it and is the path Chrome takes.
+   * Firefox refuses it from a content script: document.open() throws
+   * SecurityError ("The operation is insecure"), because the sandbox's
+   * expanded principal does not count as same origin with the document. There
+   * the document element is swapped out instead.
+   */
   function replaceDocument(html, applied) {
-    document.open();
-    document.write(rewriteDeclarations(html));
-    document.close();
+    const src = rewriteDeclarations(html);
+    try {
+      document.open();
+      document.write(src);
+      document.close();
+    } catch {
+      swapDocumentElement(src);
+    }
     state.applied = applied;
+  }
+
+  /**
+   * The Firefox path: parse off to the side and swap the result in.
+   *
+   * Nodes inserted this way never run their scripts, which would cost us
+   * Wayback's toolbar and its link rewriting, so every script element is
+   * recreated afterwards -- an element the parser has not seen before runs
+   * when it is inserted.
+   */
+  function swapDocumentElement(src) {
+    const parsed = new DOMParser().parseFromString(src, 'text/html');
+    document.replaceChild(
+      document.importNode(parsed.documentElement, true),
+      document.documentElement
+    );
+    for (const old of [...document.querySelectorAll('script')]) {
+      const el = document.createElement('script');
+      for (const attr of [...old.attributes]) {
+        el.setAttribute(attr.name, attr.value);
+      }
+      el.textContent = old.textContent;
+      old.replaceWith(el);
+    }
   }
 
   /**
@@ -128,7 +165,19 @@
       // A missing Content-Type is the very symptom we are fixing, so let it through.
       if (type && !type.includes('html') && !type.includes('text/')) return null;
       state.hint = res.headers.get('x-archive-guessed-charset') || '';
-      return new Uint8Array(await res.arrayBuffer());
+      // Copy into an array this world owns. In Firefox the bytes fetch hands
+      // back belong to the page's compartment, and deriving a view from them
+      // (subarray, slice) trips the security wrapper with "Permission denied
+      // to access property constructor". Detection slices the head off to
+      // look for a declared charset, so it threw on every page that was not
+      // already valid UTF-8 -- exactly the ones worth fixing. Decoding the
+      // whole array never derives a view, which is why the earlier checks
+      // passed and the failure only surfaced as a silent no-op.
+      // Chrome has no such wrappers and is unaffected either way.
+      const raw = new Uint8Array(await res.arrayBuffer());
+      const bytes = new Uint8Array(raw.length);
+      bytes.set(raw);
+      return bytes;
     } catch {
       return null;
     } finally {
@@ -217,6 +266,15 @@
   }
 
   api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    // Answered by every frame, candidate or not. The popup sends this to the
+    // top frame only, to tell "nothing to fix here" apart from "the content
+    // script never ran in this tab" -- the two look identical otherwise, and
+    // the second one is a page that could have been fixed.
+    if (msg.type === 'ping') {
+      sendResponse({ alive: true });
+      return false;
+    }
+
     // Frames that are not candidates (the toolbar and friends) stay quiet.
     // The popup only looks at the first frame that answers, which is how the
     // content frame gets picked.
