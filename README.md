@@ -13,6 +13,14 @@ https://web.archive.org/web/20001212075700/http://www.tbs.co.jp/tengoku/index-j2
 URL を書き換える必要も、設定も、アカウントも要らない。web.archive.org を
 いつもどおり開くだけ。
 
+## 入手
+
+**Firefox** —
+[addons.mozilla.org](https://addons.mozilla.org/ja/firefox/addon/wayback-%E6%96%87%E5%AD%97%E5%8C%96%E3%81%91%E3%83%95%E3%82%A3%E3%83%83%E3%82%AF%E3%82%B9/)
+（Android 版 Firefox も同じページから入る）
+
+**Chrome** — ウェブストアで審査中。それまでは[開発](#開発)の手順で読み込める。
+
 ## 何が起きているのか
 
 文字化けの原因は Wayback の保存ミスではなく、**charset 情報がどこにも無い**こと。
